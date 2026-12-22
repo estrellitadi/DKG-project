@@ -16,6 +16,7 @@ export 'src/engine/rule.dart';
 export 'src/engine/rule_engine.dart';
 export 'src/engine/specifications/specification.dart';
 export 'src/engine/strategies/reallocation_strategy.dart';
+export 'src/engine/action_result.dart';
 
 // Оповещения
 export 'src/notifications/notification.dart';
@@ -25,3 +26,6 @@ export 'src/security/permission.dart';
 export 'src/security/role.dart';
 export 'src/security/user.dart';
 export 'src/security/audit_log.dart';
+
+// Репозитории
+export 'src/repositories/repositories.dart';

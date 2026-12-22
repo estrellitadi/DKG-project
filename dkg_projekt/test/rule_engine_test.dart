@@ -1,6 +1,7 @@
 import 'package:test/test.dart';
 import 'package:dkg_projekt/dkg_projekt.dart';
 
+
 void main() {
   group('State', () {
     test('Normal -> Risk при балансе < 20% лимита', () {
@@ -30,9 +31,18 @@ void main() {
           throwsA(isA<StateError>()));
     });
 
-    test('unfreeze возвращает в Normal', () {
+    test('unfreeze пересчитывает состояние по фактическому балансу (Exceeded)', () {
       final c = Category(id: 1, name: 'Еда', limit: 1000, initialBalance: 1000, freezeOnExceeded: true);
       c.addTransaction(Transaction(id: 1, amount: -1100, date: DateTime.now(), description: 'тест'));
+      // баланс = -100 → после разморозки состояние должно быть Exceeded, а не Normal
+      c.unfreeze();
+      expect(c.state.name, 'Exceeded');
+    });
+
+    test('unfreeze возвращает в Normal при положительном балансе', () {
+      final c = Category(id: 1, name: 'Еда', limit: 1000, initialBalance: 1000, freezeOnExceeded: true);
+      c.addTransaction(Transaction(id: 1, amount: -1100, date: DateTime.now(), description: 'тест'));
+      c.deposit(1500); // баланс = 400 > 20% лимита (200) → зона Normal
       c.unfreeze();
       expect(c.state.name, 'Normal');
     });
@@ -110,6 +120,37 @@ void main() {
       budget.addCategory(food);
       engine.process(Transaction(id: 1, amount: -8500, date: DateTime.now(), description: 'тест'), food, budget);
       expect(food.balance, 1500.0);
+    });
+
+        test('CategoryIdSpec срабатывает только для указанной категории', () {
+      final food = Category(id: 10, name: 'Продукты', limit: 5000, initialBalance: 5000);
+      final transport = Category(id: 20, name: 'Транспорт', limit: 1000, initialBalance: 1000);
+      budget.addCategory(food);
+      budget.addCategory(transport);
+
+      // Правило: заморозить только Транспорт при превышении
+      engine.registerRule(Rule(
+        id: 100, priority: 1,
+        spec: CategoryIdSpec(20), // только Транспорт
+        strategy: FreezeCategoryStrategy(),
+        description: 'Заморозить Транспорт',
+      ));
+
+      // Превышаем лимит Продуктов — правило НЕ должно сработать
+      engine.process(
+        Transaction(id: 1, amount: -6000, date: DateTime.now(), description: 'тест'),
+        food,
+        budget,
+      );
+      expect(food.isFrozen, false);
+
+      // Превышаем лимит Транспорта — правило ДОЛЖНО сработать
+      engine.process(
+        Transaction(id: 2, amount: -1500, date: DateTime.now(), description: 'тест'),
+        transport,
+        budget,
+      );
+      expect(transport.isFrozen, true);
     });
   });
 
@@ -190,10 +231,19 @@ void main() {
 
 /// Вспомогательная стратегия для теста приоритета
 class _CaptureStrategy implements IReallocationStrategy {
-  final String tag;
-  _CaptureStrategy(this.tag);
+  final String label;
+  double? capturedAmount;
+  _CaptureStrategy(this.label);
   @override
-  void apply(Budget budget, Category target, double amount) {}
+  ActionResult apply(Budget budget, Category target, double amount) {
+    capturedAmount = amount;
+    return ActionResult(
+      status: ActionStatus.completed,
+      requestedAmount: amount,
+      transferredAmount: amount,
+      remainingDeficit: 0,
+    );
+  }
 }
 
 /// Вспомогательный канал для теста Observer

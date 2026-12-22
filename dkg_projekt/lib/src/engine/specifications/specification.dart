@@ -52,3 +52,29 @@ class RiskSpec implements ISpecification {
     return balance >= 0 && balance < limit * 0.2;
   }
 }
+
+/// Спецификация: правило применяется только к категории с заданным id.
+///
+/// Позволяет привязать правило к конкретной категории:
+/// например, «заморозить только Транспорт» или
+/// «предупреждать о риске только по Продуктам».
+class CategoryIdSpec implements ISpecification {
+  final int categoryId;
+  const CategoryIdSpec(this.categoryId);
+  @override
+  bool isSatisfiedBy(Category category) => category.id == categoryId;
+}
+
+/// Композиция «И»: обе спецификации должны быть выполнены.
+///
+/// Реализует заявленную в разделе 2.5.3 композицию условий
+/// (AND) без изменения существующих классов — принцип
+/// открытости/закрытости.
+class AndSpec implements ISpecification {
+  final ISpecification left;
+  final ISpecification right;
+  const AndSpec(this.left, this.right);
+  @override
+  bool isSatisfiedBy(Category category) =>
+      left.isSatisfiedBy(category) && right.isSatisfiedBy(category);
+}

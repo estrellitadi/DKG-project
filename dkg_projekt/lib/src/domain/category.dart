@@ -80,7 +80,8 @@ class Category {
   /// Ручное снятие заморозки (переход Frozen → Normal по onNormal, Рис. 2.3).
   void unfreeze() {
     freezeOnExceeded = false;
-    _state.onNormal(this); // FrozenState.onNormal → c.state = NormalState()
+    _state = NormalState();
+    _recalculateState();
   }
 
   bool get isExceeded => _balance < 0;
@@ -100,7 +101,7 @@ class Category {
       _state.onNormal(this);
     }
     // Если состояние изменилось, вызываем обработчик на новом состоянии
-    if (previousState != _state && !(_state is FrozenState)) {
+    if (previousState != _state && _state is! FrozenState) {
       if (_balance < 0) {
         _state.onLimitExceeded(this);
       } else if (_balance < _riskThreshold) {
@@ -157,7 +158,7 @@ class RiskState implements CategoryState {
   String get name => 'Risk';
 
   @override
-  void onRisk(Category c) {} // остаёмся в Risk
+  void onRisk(Category c) => c.state = RiskState();
 
   @override
   void onLimitExceeded(Category c) => c.state = ExceededState();
@@ -173,7 +174,7 @@ class ExceededState implements CategoryState {
   String get name => 'Exceeded';
 
   @override
-  void onRisk(Category c) {} // остаёмся в Exceeded
+  void onRisk(Category c) => c.state = RiskState();
 
   @override
   void onLimitExceeded(Category c) {

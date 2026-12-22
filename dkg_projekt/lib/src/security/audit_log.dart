@@ -43,9 +43,9 @@ class AuditLog implements INotificationChannel {
   void send(BudgetEvent event) {
     _append(
       action: 'rule_triggered',
-      userLogin: null, // событие генерирует система, не пользователь
-      oldValue: event.category.name,
-      newValue: '${event.category.balance} (после ${event.type})',
+      userLogin: null,
+      oldValue: event.categoryName,
+      newValue: '${event.balanceAtEvent} (после ${event.type})',
     );
   }
 

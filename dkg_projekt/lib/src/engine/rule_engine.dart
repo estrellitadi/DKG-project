@@ -2,6 +2,7 @@ import '../domain/budget.dart';
 import '../domain/category.dart';
 import '../domain/transaction.dart';
 import 'rule.dart';
+import 'action_result.dart';
 
 /// Интерфейс издателя событий (паттерн Observer / Subject).
 ///
@@ -24,14 +25,17 @@ abstract class INotificationChannel {
 /// при срабатывании правила перераспределения.
 class BudgetEvent {
   final String type;
-  final Category category;
+  final int categoryId;
+  final String categoryName;
+  final double balanceAtEvent;
   final double amount;
   final DateTime timestamp;
   final String message;
-
   const BudgetEvent({
     required this.type,
-    required this.category,
+    required this.categoryId,
+    required this.categoryName,
+    required this.balanceAtEvent,
     required this.amount,
     required this.timestamp,
     required this.message,
@@ -39,8 +43,8 @@ class BudgetEvent {
 
   @override
   String toString() =>
-      'BudgetEvent(type: $type, category: ${category.name}, '
-      'amount: $amount, message: $message)';
+      'BudgetEvent(type: $type, category: $categoryName, '
+      'balance: $balanceAtEvent, amount: $amount, message: $message)';
 }
 
 /// Движок правил бюджетирования (паттерн Chain of Responsibility + Observer).
@@ -70,9 +74,11 @@ class RuleEngine implements IEventPublisher {
   /// обрабатываются в порядке приоритета, первое сработавшее
   /// останавливает цепочку (п. 5, 8 задания).
   void _sortRulesByPriority() {
-    _rules.sort((a, b) => a.priority.compareTo(b.priority));
+    _rules.sort((a, b) {
+      final result = a.priority.compareTo(b.priority);
+      return result != 0 ? result : a.id.compareTo(b.id);
+    });
   }
-
   /// Подписывает канал оповещений на события движка.
   @override
   void subscribe(INotificationChannel channel) {
@@ -112,21 +118,24 @@ class RuleEngine implements IEventPublisher {
       // Проверяем условие правила (Specification)
       if (rule.spec.isSatisfiedBy(category)) {
         // Применяем действие правила (Strategy)
-        final amount = category.balance.abs();
-        rule.strategy.apply(budget, category, amount);
-
-        // Публикуем событие для оповещений (Observer)
-        final event = BudgetEvent(
-          type: 'rule_triggered',
-          category: category,
-          amount: amount,
-          timestamp: DateTime.now(),
-          message: 'Правило "${rule.description}" сработало для '
-              'категории "${category.name}"',
-        );
-        publish(event);
-
-        return true; // правило сработало, останавливаем цепочку
+        final amount = category.balance < 0 ? -category.balance : 0.0;
+        final result = rule.strategy.apply(budget, category, amount);
+        // Публикуем событие только если стратегия реально что-то сделала
+        if (result.status != ActionStatus.failed) {
+          final event = BudgetEvent(
+            type: 'rule_triggered',
+            categoryId: category.id,
+            categoryName: category.name,
+            balanceAtEvent: category.balance,
+            amount: amount,
+            timestamp: DateTime.now(),
+            message: 'Правило "${rule.description}" сработало для '
+                'категории "${category.name}"'
+                '${result.remainingDeficit > 0 ? " (остаток дефицита: ${result.remainingDeficit.toStringAsFixed(0)} ₽)" : ""}',
+          );
+          publish(event);
+        }
+        return result.status != ActionStatus.failed;
       }
     }
 
@@ -140,9 +149,4 @@ class RuleEngine implements IEventPublisher {
     _subscribers.clear();
     _eventLog.clear();
   }
-
-  @override
-  String toString() =>
-      'RuleEngine(rules: ${_rules.length}, '
-      'subscribers: ${_subscribers.length})';
 }

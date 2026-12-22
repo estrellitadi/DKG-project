@@ -5,6 +5,9 @@ import 'widgets/activity_feed.dart';
 import 'widgets/spending_chart.dart';
 import 'widgets/money_transfer_animation.dart';
 import 'dialogs/source_selection_dialog.dart';
+import 'data/sqlite_repositories.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'data/web_storage.dart';
 
 void main() => runApp(const DkgApp());
 
@@ -31,11 +34,25 @@ class _DkgAppState extends State<DkgApp> {
       darkTheme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.indigo,
-          brightness: Brightness.dark,
+        colorScheme: const ColorScheme.dark(
+          primary: Color(0xFF0A84FF),      // iOS синий
+          secondary: Color(0xFF5E5CE6),    // iOS индиго
+          surface: Color(0xFF1C1C1E),      // iOS карточки
+          background: Color(0xFF000000),   // Глубокий чёрный
+          error: Color(0xFFFF453A),        // iOS красный
+          onPrimary: Colors.white,
+          onSecondary: Colors.white,
+          onSurface: Colors.white,
+          onBackground: Colors.white,
+          onError: Colors.white,
         ),
-        scaffoldBackgroundColor: const Color(0xFF1A1D24),
+        scaffoldBackgroundColor: const Color(0xFF000000),
+        cardColor: const Color(0xFF1C1C1E),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF1C1C1E),
+          foregroundColor: Colors.white,
+          elevation: 0,
+        ),
       ),
       themeMode: _mode,
       home: DashboardScreen(
@@ -55,29 +72,94 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  late final Budget budget;
-  late final RuleEngine engine;
   final Map<int, GlobalKey> _cardKeys = {};
+  late Budget budget;
+  late RuleEngine engine;
+  late SqliteCategoryRepository _categoryRepo;
+  late SqliteRuleRepository _ruleRepo;
+  late SqliteEventRepository _eventRepo;
+  late SqliteAuditRepository _auditRepo;
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    budget = Budget(id: 1, name: 'Мой бюджет', period: DateTime(2026, 12));
+    _initApp();
+  }
+
+    Future<void> _initApp() async {
     engine = RuleEngine();
-    budget
-      ..addCategory(Category(id: 1, name: 'Развлечения', limit: 5000, initialBalance: 2000))
-      ..addCategory(Category(id: 2, name: 'Продукты', limit: 10000, initialBalance: 1500))
-      ..addCategory(Category(id: 3, name: 'Транспорт', limit: 1000, initialBalance: 1000));
+    engine.subscribe(AuditLog());
+
+    if (kIsWeb) {
+      budget = Budget(id: 1, name: 'Мой бюджет', period: DateTime(2026, 12));
+      final saved = await WebStorage.load();
+      if (saved.isEmpty) {
+        budget
+          ..addCategory(Category(id: 1, name: 'Развлечения', limit: 5000, initialBalance: 2000))
+          ..addCategory(Category(id: 2, name: 'Продукты', limit: 10000, initialBalance: 1500))
+          ..addCategory(Category(id: 3, name: 'Транспорт', limit: 1000, initialBalance: 1000));
+        await WebStorage.save(budget.categories);
+      } else {
+        for (final c in saved) budget.addCategory(c);
+      }
+      _registerDefaultRules();
+      setState(() => _isLoading = false);
+      return;
+    }
+
+    // Не-web: SQLite
+    _categoryRepo = SqliteCategoryRepository();
+    _ruleRepo = SqliteRuleRepository();
+    _eventRepo = SqliteEventRepository();
+    _auditRepo = SqliteAuditRepository();
+
+    final savedCategories = await _categoryRepo.loadAll();
+    final savedRules = await _ruleRepo.loadAll();
+
+    if (savedCategories.isEmpty) {
+      budget = Budget(id: 1, name: 'Мой бюджет', period: DateTime(2026, 12));
+      final food = Category(id: 1, name: 'Продукты', limit: 10000, initialBalance: 10000);
+      final fun = Category(id: 2, name: 'Развлечения', limit: 5000, initialBalance: 5000);
+      final transport = Category(id: 3, name: 'Транспорт', limit: 1000, initialBalance: 1000);
+      budget..addCategory(food)..addCategory(fun)..addCategory(transport);
+      await _categoryRepo.save(food);
+      await _categoryRepo.save(fun);
+      await _categoryRepo.save(transport);
+    } else {
+      budget = Budget(id: 1, name: 'Мой бюджет', period: DateTime(2026, 12));
+      for (final c in savedCategories) budget.addCategory(c);
+    }
+
+    if (savedRules.isEmpty) {
+      _registerDefaultRules();
+      for (final rule in engine.rules) await _ruleRepo.save(rule);
+    } else {
+      for (final rule in savedRules) engine.registerRule(rule);
+    }
+
+    engine.subscribe(_DbEventSaver(_eventRepo));
+    setState(() => _isLoading = false);
+  }
+
+  void _registerDefaultRules() {
     engine
-      ..registerRule(Rule(
-        id: 1, priority: 1,
-        spec: LimitExceededSpec(),
-        strategy: SmartTakeStrategy(),
-        description: 'Покрыть дефицит из свободных категорий'))
-      ..subscribe(EmailNotifier(recipientEmail: 'diana@example.com'))
-      ..subscribe(TelegramNotifier(chatId: '@diana'))
-      ..subscribe(AuditLog());
-    for (final c in budget.categories) _cardKeys[c.id] = GlobalKey();
+      ..registerRule(Rule(id: 1, priority: 1,
+          spec: AndSpec(CategoryIdSpec(3), LimitExceededSpec()),
+          strategy: FreezeCategoryStrategy(),
+          description: 'Заморозить Транспорт при превышении'))
+      ..registerRule(Rule(id: 2, priority: 2,
+          spec: LowBalanceSpec(),
+          strategy: NotifyOnlyStrategy(),
+          description: 'Предупреждение о зоне риска'))
+      ..registerRule(Rule(id: 3, priority: 3,
+          spec: LimitExceededSpec(),
+          strategy: TakeFromSourceStrategy(sourceName: 'Развлечения'),
+          description: 'Взять из Развлечений при превышении'))
+      ..registerRule(Rule(id: 4, priority: 4,
+          spec: LimitExceededSpec(),
+          strategy: SmartTakeStrategy(),
+          description: 'Покрыть дефицит из свободных категорий'));
   }
 
   double get _totalBalance => budget.categories.fold(0.0, (s, c) => s + c.balance);
@@ -113,7 +195,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _handleDeficit(Category category) async {
     if (category.balance >= 0) return;
     final deficit = category.balance.abs();
-    final sources = budget.categories.where((c) => c.id != category.id).toList();
+    final sources = budget.categories
+    .where((c) => c.id != category.id && c.balance > 0 && !c.isFrozen)
+    .toList();
     if (sources.isEmpty) {
       _snack('⚠️ Бюджет в дефиците: не хватает ${deficit.toStringAsFixed(0)} ₽ на «${category.name}». Свободных средств нет.', Colors.red);
       return;
@@ -125,6 +209,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
     if (sel != null) {
       final take = deficit <= sel.balance ? deficit : sel.balance;
+      if (take <= 0) {
+        _snack('Нет доступных источников для покрытия дефицита.', Colors.red);
+      return;
+      }
       sel.withdraw(take);
       category.deposit(take);
       setState(() {});
@@ -143,7 +231,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _snack(String m, Color c) => ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(m), backgroundColor: c));
 
-  void _showAddSheet() {
+  Future<void> _showAddSheet() async {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -151,22 +239,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(modalContext).viewInsets.bottom,
           left: 16, right: 16, top: 16),
-        child: _AddForm(categories: budget.categories, onSubmit: (amount, category) {
+          child: _AddForm(categories: budget.categories, onSubmit: (amount, category) async {
           final tx = Transaction(
             id: DateTime.now().millisecondsSinceEpoch,
             amount: -amount, date: DateTime.now(), description: 'Трата');
           final before = _snapshot();
           try {
             final ok = engine.process(tx, category, budget);
+            if (kIsWeb) await WebStorage.save(budget.categories);
+            else await _categoryRepo.save(category);
             setState(() {});
             _snack(ok ? engine.eventLog.last.message : 'Транзакция добавлена, правил не сработало',
                 ok ? Colors.indigo : Colors.green);
             if (ok) _animateAutoTransfer(before, category);
-            _handleDeficit(category);
           } on StateError catch (e) {
             _snack(e.message, Colors.red);
           }
-          Navigator.pop(modalContext);
+          Navigator.pop(modalContext);  // ← сначала закрываем форму
+          // Потом, если есть дефицит, открываем диалог выбора донора
+          if (category.balance < 0) {
+            Future.delayed(const Duration(milliseconds: 300), () {
+              if (mounted) _handleDeficit(category);
+            });
+          }
         }),
       ),
     );
@@ -174,6 +269,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = dark ? const Color(0xFF252830) : Colors.white;
     final titleColor = dark ? Colors.white : Colors.black;
@@ -182,10 +282,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Scaffold(
       backgroundColor: dark ? const Color(0xFF1A1D24) : const Color(0xFFF5F7FA),
       appBar: AppBar(
-        title: const Text('Мой бюджет'),
-        backgroundColor: dark ? const Color(0xFF252830) : Colors.indigo,
+        title: const Text(
+          'DKG - Мой бюджет',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 20,
+            letterSpacing: -0.5,
+          ),
+        ),
+        backgroundColor: dark 
+            ? const Color(0xFF000000) 
+            : const Color(0xFF5856D6),  // iOS индиго
         foregroundColor: Colors.white,
-        elevation: 0,
+        elevation: dark ? 0 : 8,
+        shadowColor: dark ? Colors.transparent : const Color(0xFF5856D6).withOpacity(0.3),
         actions: [
           IconButton(
             onPressed: widget.onToggleTheme,
@@ -310,5 +420,26 @@ class _AddFormState extends State<_AddForm> {
         const SizedBox(height: 8),
       ],
     );
+  }
+}
+
+/// Подписчик на события движка, который сохраняет их в БД.
+class _DbEventSaver implements INotificationChannel {
+  final SqliteEventRepository _repo;
+  _DbEventSaver(this._repo);
+
+  @override
+  void send(BudgetEvent event) async {
+    await _repo.save(event);
+  }
+}
+
+class _DbAuditSaver implements INotificationChannel {
+  final SqliteAuditRepository _repo;
+  _DbAuditSaver(this._repo);
+  @override
+  void send(BudgetEvent event) async {
+    // AuditLog уже пишет в память, здесь можно дублировать в БД
+    // Пока оставим пустым — AuditLog сам хранит записи
   }
 }
