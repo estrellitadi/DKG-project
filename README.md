@@ -3,44 +3,99 @@
 Объектно-ориентированный движок правил бюджетирования с автоматическим
 перераспределением средств и оповещениями о превышении лимитов.
 
+## Демо
+https://estrellitadi.github.io/DKG-project/
+
+> В web-версии данные сохраняются в localStorage браузера: добавь трату,
+> перезагрузи страницу — баланс останется.
+
+**Студент:** Сагадеева Д.А., группа ИТ-24107  
+**Руководитель:** Тюжина И.В.  
+**Дисциплина:** Объектно-ориентированное программирование  
+**Дата:** Декабрь 2026
+
 ## Для кого и какую задачу решает
 Приложение для людей, которые ведут личный бюджет, но устают вручную
 «перекладывать» деньги между категориями при непредвиденных тратах.
 DKG сам перераспределяет средства по настраиваемым правилам вида
 «Если X, то Y» и уведомляет пользователя — снижает когнитивную нагрузку.
 
-## Веб-версия (можно потыкать сразу)
-https://estrellitadi.github.io/DKG-project/
+## Что реализовано
 
-## Функции MVP
-- Дашборд с категориями и цветовой индикацией состояний движка
-  (Normal / Risk / Exceeded / Frozen).
-- Добавление транзакций через форму.
-- Автоматическое перераспределение средств (умный выбор источника
-  по свободному запасу с защитой доноров от ухода ниже порога риска).
-- Диалог выбора источника, если автоматического покрытия не хватило.
-- Красное предупреждение при полном дефиците бюджета.
-- Анимация «перетекания» денег между карточками.
-- Лента событий движка (паттерн Observer в реальном времени).
-- Столбчатая диаграмма расходов (CustomPainter, без сторонних библиотек).
-- Тёмная / светлая тема.
+- **5 паттернов проектирования:** Strategy, Chain of Responsibility, Specification (Фаулер), Observer, State
+- **ActionResult** — разделение «условие выполнено» и «действие выполнено»
+- **AndSpec + CategoryIdSpec** — композиция условий и привязка правил к категориям
+- **SQLite-хранение** через интерфейсы репозиториев (desktop/mobile)
+- **localStorage** через shared_preferences (web)
+- **Ролевая модель** User–Role–Permission
+- **Журнал аудита** через AuditLog
+- **17 юнит-тестов** — все проходят
+- **iOS-стиль UI** с градиентами, тёмная тема, русские названия состояний
 
-## Структура репозитория
-- `dkg_projekt/` — движок правил (чистый Dart-пакет, без зависимости от UI).
-- `dkg_app/` — Flutter-приложение (интерфейс).
-- `docs/` — курсовая работа.
-- `web/` — собранная веб-версия (публикуется через GitHub Pages).
+## Архитектура
 
-## Паттерны проектирования (GoF)
-Strategy, Chain of Responsibility, Specification, Observer, State,
-Factory Method — реализованы в движке и продемонстрированы в UI.
+dkg_projekt/ ← чистый Dart-пакет (ядро, без UI)
+lib/src/
+domain/ ← Category, Budget, Transaction
+engine/ ← RuleEngine, Rule
+specifications/ ← ISpecification, AndSpec, CategoryIdSpec
+strategies/ ← IReallocationStrategy, 4 стратегии
+notifications/ ← IEventPublisher, INotificationChannel
+security/ ← User, Role, Permission, AuditLog
+repositories/ ← интерфейсы хранения
+dkg_app/ ← Flutter UI + реализации хранения
+lib/
+data/ ← SQLite-репозитории, WebStorage
+widgets/ ← CategoryCard, SpendingChart, ActivityFeed
+dialogs/ ← SourceSelectionDialog
 
-## Как запустить локально
-### Требования
-- Flutter SDK 3.13.4+ (https://docs.flutter.dev/get-started/install)
+## Запуск
 
-### Веб-версия из исходников
+### Web (демо)
 ```bash
 cd dkg_app
 flutter pub get
-flutter run -d chrome
+flutter run -d chrome --web-port=8080
+```
+
+### Desktop (SQLite)
+```bash
+cd dkg_app
+flutter run -d windows
+```
+
+### Тесты
+```bash
+cd dkg_projekt
+dart test
+```
+
+
+### 5. Скриншоты
+```markdown
+## Скриншоты
+
+| Светлая тема | Тёмная тема |
+|---|---|
+| Начальный экран с состояниями Норма/Риск | Заморозка категории + диалог дефицита |
+
+![alt text](<Group 1 (13).png>)
+![alt text](<Group 4 (1).png>)
+
+## Паттерны
+
+| Паттерн | Классы |
+|---|---|
+| Strategy | `IReallocationStrategy`, `TakeFromSourceStrategy`, `SmartTakeStrategy`, `FreezeCategoryStrategy`, `NotifyOnlyStrategy` |
+| Chain of Responsibility | `RuleEngine`, `Rule` (сортировка по приоритету) |
+| Specification | `ISpecification`, `LimitExceededSpec`, `LowBalanceSpec`, `RiskSpec`, `CategoryIdSpec`, `AndSpec` |
+| Observer | `IEventPublisher`, `INotificationChannel`, `EmailNotifier`, `TelegramNotifier`, `WebhookNotifier`, `AuditLog` |
+| State | `CategoryState`, `NormalState`, `RiskState`, `ExceededState`, `FrozenState` |
+
+## Документация
+
+Полное описание в файле курсовой работы (Word).
+
+## Результаты тестирования
+
+Скриншот тестов: `tests_passed.png`
