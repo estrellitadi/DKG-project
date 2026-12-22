@@ -46,3 +46,19 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Артефакты web-сборки, случайно оказавшиеся в корне (не в build/)
+/main.dart.js
+/index.html
+/flutter.js
+/flutter_bootstrap.js
+/flutter_service_worker.js
+/manifest.json
+/version.json
+/canvaskit/
+/icons/
+/favicon.png
+/.nojekyll
+
+# Служебные файлы
+project_code.txt
