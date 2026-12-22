@@ -70,32 +70,12 @@ cd dkg_projekt
 dart test
 ```
 
+## Демонстрация
 
-### 5. Скриншоты
-```markdown
-## Скриншоты
-
-| Светлая тема | Тёмная тема |
-|---|---|
-| Начальный экран с состояниями Норма/Риск | Заморозка категории + диалог дефицита |
-
-![alt text](<Group 1 (13).png>)
-![alt text](<Group 4 (1).png>)
-
-## Паттерны
-
-| Паттерн | Классы |
-|---|---|
-| Strategy | `IReallocationStrategy`, `TakeFromSourceStrategy`, `SmartTakeStrategy`, `FreezeCategoryStrategy`, `NotifyOnlyStrategy` |
-| Chain of Responsibility | `RuleEngine`, `Rule` (сортировка по приоритету) |
-| Specification | `ISpecification`, `LimitExceededSpec`, `LowBalanceSpec`, `RiskSpec`, `CategoryIdSpec`, `AndSpec` |
-| Observer | `IEventPublisher`, `INotificationChannel`, `EmailNotifier`, `TelegramNotifier`, `WebhookNotifier`, `AuditLog` |
-| State | `CategoryState`, `NormalState`, `RiskState`, `ExceededState`, `FrozenState` |
-
-## Документация
-
-Полное описание в файле курсовой работы (Word).
+Живое приложение доступно по ссылке выше — там можно вносить траты и
+наблюдать работу движка в реальном времени. 
 
 ## Результаты тестирования
 
-Скриншот тестов: `tests_passed.png`
+17 юнит-тестов проходят успешно. Вывод `dart test --reporter expanded`:
+`+17: All tests passed!` (файл `tests_passed.png` в корне репозитория).
